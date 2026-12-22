@@ -89,13 +89,20 @@ func TestE2E(t *testing.T) {
 	requireBinaries(t)
 
 	// ---- cluster + images -------------------------------------------------
+	phaseStarted := time.Now()
 	recreateKindCluster(t, clusterName)
+	t.Logf("kind cluster creation: %s", time.Since(phaseStarted))
 
+	phaseStarted = time.Now()
 	runParallel(t, "docker",
 		[]string{"build", "-f", "containers/polylane-k8s.Dockerfile", "-t", agentImage, "."},
 		[]string{"build", "-f", "containers/fakeplatform.Dockerfile", "-t", fakeImage, "."},
 	)
+	t.Logf("parallel image builds: %s", time.Since(phaseStarted))
+	phaseStarted = time.Now()
 	run(t, "kind", "load", "docker-image", agentImage, fakeImage, "--name", clusterName)
+	t.Logf("kind image load: %s", time.Since(phaseStarted))
+	phaseStarted = time.Now()
 
 	// ---- fakeplatform -----------------------------------------------------
 	kubectl(t, kctx, "create", "namespace", namespace)
@@ -133,6 +140,8 @@ spec:
 `, namespace, fakeImage, apiKey)
 	applyStdin(t, kctx, fakeManifest)
 	kubectl(t, kctx, "-n", namespace, "rollout", "status", "deployment/fakeplatform", "--timeout=180s")
+	t.Logf("fakeplatform installation and rollout: %s", time.Since(phaseStarted))
+	phaseStarted = time.Now()
 
 	// ---- the real chart ---------------------------------------------------
 	kubectl(t, kctx, "-n", namespace, "create", "secret", "generic", "polylane-api-key",
