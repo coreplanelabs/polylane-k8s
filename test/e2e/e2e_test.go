@@ -90,15 +90,15 @@ func TestE2E(t *testing.T) {
 
 	// ---- cluster + images -------------------------------------------------
 	phaseStarted := time.Now()
-	recreateKindCluster(t, clusterName)
-	t.Logf("kind cluster creation: %s", time.Since(phaseStarted))
-
-	phaseStarted = time.Now()
-	runParallel(t, "docker",
-		[]string{"build", "-f", "containers/polylane-k8s.Dockerfile", "-t", agentImage, "."},
-		[]string{"build", "-f", "containers/fakeplatform.Dockerfile", "-t", fakeImage, "."},
+	deleteKindClusterOnCleanup(t, clusterName)
+	runConcurrent(t,
+		commandGroup{name: "recreate kind cluster", run: func() (string, error) {
+			return recreateKindClusterErr(clusterName)
+		}},
+		groupCommands("build agent image", []string{"docker", "build", "-f", "containers/polylane-k8s.Dockerfile", "-t", agentImage, "."}),
+		groupCommands("build fakeplatform image", []string{"docker", "build", "-f", "containers/fakeplatform.Dockerfile", "-t", fakeImage, "."}),
 	)
-	t.Logf("parallel image builds: %s", time.Since(phaseStarted))
+	t.Logf("cluster creation and parallel image builds: %s", time.Since(phaseStarted))
 	phaseStarted = time.Now()
 	run(t, "kind", "load", "docker-image", agentImage, fakeImage, "--name", clusterName)
 	t.Logf("kind image load: %s", time.Since(phaseStarted))
@@ -168,6 +168,7 @@ spec:
 		"--set", "config.services[0].routes[0].path=/healthz",
 	)
 	waitRollout(t, kctx, namespace, release)
+	t.Logf("agent installation and rollout: %s", time.Since(phaseStarted))
 
 	// ---- assertions -------------------------------------------------------
 	t.Run("RegistrationHappened", func(t *testing.T) {
