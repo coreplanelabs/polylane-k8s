@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -45,6 +46,35 @@ func run(t *testing.T, name string, args ...string) string {
 
 func runErr(t *testing.T, name string, args ...string) (string, error) {
 	t.Helper()
+	return execute(name, args...)
+}
+
+func runParallel(t *testing.T, name string, commands ...[]string) {
+	t.Helper()
+	outputs := make([]string, len(commands))
+	errors := make([]error, len(commands))
+	var wg sync.WaitGroup
+	for i := range commands {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			outputs[i], errors[i] = execute(name, commands[i]...)
+		}(i)
+	}
+	wg.Wait()
+	failed := false
+	for i, args := range commands {
+		if errors[i] != nil {
+			t.Errorf("%s %s: %v\n%s", name, strings.Join(args, " "), errors[i], outputs[i])
+			failed = true
+		}
+	}
+	if failed {
+		t.FailNow()
+	}
+}
+
+func execute(name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...) // #nosec G204 G702 -- test harness runs fixed dev tools
 	cmd.Dir = repoRoot
 	var buf bytes.Buffer

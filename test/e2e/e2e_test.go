@@ -91,10 +91,11 @@ func TestE2E(t *testing.T) {
 	// ---- cluster + images -------------------------------------------------
 	recreateKindCluster(t, clusterName)
 
-	run(t, "docker", "build", "-f", "containers/polylane-k8s.Dockerfile", "-t", agentImage, ".")
-	run(t, "docker", "build", "-f", "containers/fakeplatform.Dockerfile", "-t", fakeImage, ".")
-	run(t, "kind", "load", "docker-image", agentImage, "--name", clusterName)
-	run(t, "kind", "load", "docker-image", fakeImage, "--name", clusterName)
+	runParallel(t, "docker",
+		[]string{"build", "-f", "containers/polylane-k8s.Dockerfile", "-t", agentImage, "."},
+		[]string{"build", "-f", "containers/fakeplatform.Dockerfile", "-t", fakeImage, "."},
+	)
+	run(t, "kind", "load", "docker-image", agentImage, fakeImage, "--name", clusterName)
 
 	// ---- fakeplatform -----------------------------------------------------
 	kubectl(t, kctx, "create", "namespace", namespace)
