@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -45,6 +46,54 @@ func run(t *testing.T, name string, args ...string) string {
 
 func runErr(t *testing.T, name string, args ...string) (string, error) {
 	t.Helper()
+	return execute(name, args...)
+}
+
+type commandGroup struct {
+	name string
+	run  func() (string, error)
+}
+
+func groupCommands(name string, commands ...[]string) commandGroup {
+	return commandGroup{name: name, run: func() (string, error) {
+		var output strings.Builder
+		for _, command := range commands {
+			out, err := execute(command[0], command[1:]...)
+			output.WriteString(out)
+			if err != nil {
+				return output.String(), fmt.Errorf("%s: %w", strings.Join(command, " "), err)
+			}
+		}
+		return output.String(), nil
+	}}
+}
+
+func runConcurrent(t *testing.T, groups ...commandGroup) {
+	t.Helper()
+	outputs := make([]string, len(groups))
+	errors := make([]error, len(groups))
+	var wg sync.WaitGroup
+	for i := range groups {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			outputs[i], errors[i] = groups[i].run()
+		}(i)
+	}
+	wg.Wait()
+	failed := false
+	for i, group := range groups {
+		if errors[i] != nil {
+			t.Errorf("%s: %v\n%s", group.name, errors[i], outputs[i])
+			failed = true
+		}
+	}
+	if failed {
+		t.FailNow()
+	}
+}
+
+func execute(name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...) // #nosec G204 G702 -- test harness runs fixed dev tools
 	cmd.Dir = repoRoot
 	var buf bytes.Buffer
@@ -167,10 +216,32 @@ func requireBinaries(t *testing.T) {
 
 func recreateKindCluster(t *testing.T, name string) {
 	t.Helper()
-	if out, err := runErr(t, "kind", "get", "clusters"); err == nil && strings.Contains(out, name) {
-		run(t, "kind", "delete", "cluster", "--name", name)
+	deleteKindClusterOnCleanup(t, name)
+	out, err := recreateKindClusterErr(name)
+	if err != nil {
+		t.Fatalf("recreate kind cluster: %v\n%s", err, out)
 	}
-	run(t, "kind", "create", "cluster", "--name", name, "--wait", "300s")
+}
+
+func recreateKindClusterErr(name string) (string, error) {
+	out, err := execute("kind", "get", "clusters")
+	if err == nil && strings.Contains(out, name) {
+		deleteOut, deleteErr := execute("kind", "delete", "cluster", "--name", name)
+		out += deleteOut
+		if deleteErr != nil {
+			return out, fmt.Errorf("kind delete cluster --name %s: %w", name, deleteErr)
+		}
+	}
+	createOut, createErr := execute("kind", "create", "cluster", "--name", name, "--wait", "300s")
+	out += createOut
+	if createErr != nil {
+		return out, fmt.Errorf("kind create cluster --name %s: %w", name, createErr)
+	}
+	return out, nil
+}
+
+func deleteKindClusterOnCleanup(t *testing.T, name string) {
+	t.Helper()
 	t.Cleanup(func() {
 		if os.Getenv("POLYLANE_E2E_KEEP") == "" {
 			_, _ = runErr(t, "kind", "delete", "cluster", "--name", name)

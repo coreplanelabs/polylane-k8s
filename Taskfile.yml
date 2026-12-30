@@ -153,7 +153,7 @@ tasks:
     desc: "Run end-to-end tests (kind cluster + fakeplatform; requires docker)"
     dir: "{{.TASKFILE_DIR}}"
     cmds:
-      - go test -tags e2e -count 1 -timeout 20m ./test/e2e/...
+      - go test -v -tags e2e -count 1 -timeout 20m ./test/e2e/...
 
   e2e:cf:
     desc: "Manual UAT against a real Cloudflare tunnel + Polylane platform"
@@ -167,7 +167,7 @@ tasks:
         echo "  POLYLANE_E2E_API_KEY       API key scoped cloud_accounts:write"
         echo "  POLYLANE_E2E_PLATFORM_URL  platform base URL (a workspace set aside for testing)"
         echo
-      - go test -tags cfe2e -count 1 -timeout 20m ./test/e2e/...
+      - go test -v -tags cfe2e -count 1 -timeout 20m ./test/e2e/...
 
   clean:
     desc: "Clean build artifacts and test cache"

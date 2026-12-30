@@ -89,12 +89,20 @@ func TestE2E(t *testing.T) {
 	requireBinaries(t)
 
 	// ---- cluster + images -------------------------------------------------
-	recreateKindCluster(t, clusterName)
-
-	run(t, "docker", "build", "-f", "containers/polylane-k8s.Dockerfile", "-t", agentImage, ".")
-	run(t, "docker", "build", "-f", "containers/fakeplatform.Dockerfile", "-t", fakeImage, ".")
-	run(t, "kind", "load", "docker-image", agentImage, "--name", clusterName)
-	run(t, "kind", "load", "docker-image", fakeImage, "--name", clusterName)
+	phaseStarted := time.Now()
+	deleteKindClusterOnCleanup(t, clusterName)
+	runConcurrent(t,
+		commandGroup{name: "recreate kind cluster", run: func() (string, error) {
+			return recreateKindClusterErr(clusterName)
+		}},
+		groupCommands("build agent image", []string{"docker", "build", "-f", "containers/polylane-k8s.Dockerfile", "-t", agentImage, "."}),
+		groupCommands("build fakeplatform image", []string{"docker", "build", "-f", "containers/fakeplatform.Dockerfile", "-t", fakeImage, "."}),
+	)
+	t.Logf("cluster creation and parallel image builds: %s", time.Since(phaseStarted))
+	phaseStarted = time.Now()
+	run(t, "kind", "load", "docker-image", agentImage, fakeImage, "--name", clusterName)
+	t.Logf("kind image load: %s", time.Since(phaseStarted))
+	phaseStarted = time.Now()
 
 	// ---- fakeplatform -----------------------------------------------------
 	kubectl(t, kctx, "create", "namespace", namespace)
@@ -132,6 +140,8 @@ spec:
 `, namespace, fakeImage, apiKey)
 	applyStdin(t, kctx, fakeManifest)
 	kubectl(t, kctx, "-n", namespace, "rollout", "status", "deployment/fakeplatform", "--timeout=180s")
+	t.Logf("fakeplatform installation and rollout: %s", time.Since(phaseStarted))
+	phaseStarted = time.Now()
 
 	// ---- the real chart ---------------------------------------------------
 	kubectl(t, kctx, "-n", namespace, "create", "secret", "generic", "polylane-api-key",
@@ -158,6 +168,7 @@ spec:
 		"--set", "config.services[0].routes[0].path=/healthz",
 	)
 	waitRollout(t, kctx, namespace, release)
+	t.Logf("agent installation and rollout: %s", time.Since(phaseStarted))
 
 	// ---- assertions -------------------------------------------------------
 	t.Run("RegistrationHappened", func(t *testing.T) {
